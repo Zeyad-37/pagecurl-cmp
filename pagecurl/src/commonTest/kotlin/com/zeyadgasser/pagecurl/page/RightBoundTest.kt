@@ -16,6 +16,10 @@ import com.zeyadgasser.pagecurl.config.pageCurlConfigSaver
 import com.zeyadgasser.pagecurl.utils.Polygon
 import com.zeyadgasser.pagecurl.utils.mirrored
 import com.zeyadgasser.pagecurl.utils.rotate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.math.PI
 import kotlin.math.abs
@@ -140,6 +144,68 @@ class RightBoundTest {
     }
 
     @Test
+    fun when_right_bound_page_is_snapped_to_then_both_folds_park_on_the_mirrored_rest_edges() = runTest {
+        val state = rightBoundState()
+        val internal = requireNotNull(state.internalState)
+        val midFold = Edge(Offset(50f, 0f), Offset(50f, 200f))
+        internal.forward.snapTo(midFold)
+        internal.backward.snapTo(midFold)
+
+        state.snapTo(1)
+
+        assertEquals(left, internal.forward.value)
+        assertEquals(right, internal.backward.value)
+        assertEquals(0f, internal.progress)
+    }
+
+    @Test
+    fun when_right_bound_turns_use_a_caller_block_then_its_edges_are_used_as_written() = runTest {
+        val state = rightBoundState()
+        val internal = requireNotNull(state.internalState)
+        val custom = Edge(Offset(30f, 0f), Offset(20f, 200f))
+        val seen = mutableListOf<Edge>()
+
+        state.next {
+            snapTo(custom)
+            seen += value
+        }
+
+        assertEquals(2, state.current)
+        assertEquals(left, internal.forward.value)
+
+        state.prev {
+            snapTo(custom)
+            seen += value
+        }
+
+        assertEquals(1, state.current)
+        assertEquals(right, internal.backward.value)
+        assertEquals(listOf(custom, custom), seen)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun when_right_bound_turn_is_interrupted_then_it_still_commits_its_target() = runTest {
+        val state = rightBoundState()
+        val internal = requireNotNull(state.internalState)
+        val turn = launch {
+            state.next {
+                snapTo(Edge(Offset(50f, 0f), Offset(50f, 200f)))
+                awaitCancellation()
+            }
+        }
+        runCurrent()
+        assertEquals(1, state.current)
+
+        // What a new drag does to the turn under way.
+        requireNotNull(internal.animateJob).cancel()
+        turn.join()
+
+        assertEquals(2, state.current)
+        assertEquals(left, internal.forward.value)
+    }
+
+    @Test
     fun when_the_binding_side_changes_then_the_state_is_rebuilt_and_the_page_is_kept() {
         val state = PageCurlState(initialCurrent = 1)
         val constraints = Constraints.fixed(WIDTH, HEIGHT)
@@ -183,6 +249,8 @@ class RightBoundTest {
             assertNear(leftBound.bottom.mirrored(width), rightBound.bottom)
             assertSameCorners(leftBound.front, rightBound.front)
             assertSameCorners(leftBound.back, rightBound.back)
+            // A vertex's offset depends on its neighbours, so this also catches vertices listed in a wrong order.
+            assertSameCorners(leftBound.back.offset(5f), rightBound.back.offset(5f))
         }
     }
 
@@ -272,11 +340,12 @@ class RightBoundTest {
         onCustomTap = { _, _ -> false },
     )
 
-    private fun setUpState(): PageCurlState.InternalState {
-        val state = PageCurlState(initialCurrent = 1)
-        state.setup(count = 3, constraints = Constraints.fixed(WIDTH, HEIGHT), bindingSide = BindingSide.Right)
-        return requireNotNull(state.internalState)
-    }
+    private fun setUpState(): PageCurlState.InternalState = requireNotNull(rightBoundState().internalState)
+
+    private fun rightBoundState(): PageCurlState =
+        PageCurlState(initialCurrent = 1).apply {
+            setup(count = 3, constraints = Constraints.fixed(WIDTH, HEIGHT), bindingSide = BindingSide.Right)
+        }
 
     /** The vertices of [right] are those of [left] mirrored; the listing order may differ. */
     private fun assertSameCorners(left: Polygon, right: Polygon) {
