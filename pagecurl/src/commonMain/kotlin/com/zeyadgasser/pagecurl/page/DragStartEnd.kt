@@ -1,4 +1,5 @@
-// Vendored from oleksandrbalan/pagecurl v1.5.1 (Apache-2.0), verbatim — CMP-clean, no changes required
+// Forked from oleksandrbalan/pagecurl v1.5.1 (Apache-2.0).
+// Changes vs upstream: the choice of turn moved to TurnZones.kt and follows PageCurlConfig.bindingSide.
 package com.zeyadgasser.pagecurl.page
 
 import androidx.compose.runtime.rememberUpdatedState
@@ -8,7 +9,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import com.zeyadgasser.pagecurl.ExperimentalPageCurlApi
 import com.zeyadgasser.pagecurl.config.PageCurlConfig
 import com.zeyadgasser.pagecurl.config.PageCurlConfig.DragInteraction.PointerBehavior
-import com.zeyadgasser.pagecurl.utils.multiply
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -25,25 +25,24 @@ internal fun Modifier.dragStartEnd(
     val isEnabledBackward = rememberUpdatedState(enabledBackward)
 
     pointerInput(state) {
-        val forwardStartRect by lazy { dragInteraction.forward.start.multiply(size) }
-        val forwardEndRect by lazy { dragInteraction.forward.end.multiply(size) }
-        val backwardStartRect by lazy { dragInteraction.backward.start.multiply(size) }
-        val backwardEndRect by lazy { dragInteraction.backward.end.multiply(size) }
-
         val forwardConfig = DragConfig(
             edge = state.forward,
-            start = state.rightEdge,
-            end = state.leftEdge,
+            start = state.forwardRest,
+            end = state.backwardRest,
             isEnabled = { isEnabledForward.value },
-            isDragSucceed = { _, end -> forwardEndRect.contains(end) },
+            isDragSucceed = { _, end ->
+                startEndDragSucceeds(dragInteraction, size, PageTurn.Forward, end, state.bindingSide)
+            },
             onChange = { onChange(+1) }
         )
         val backwardConfig = DragConfig(
             edge = state.backward,
-            start = state.leftEdge,
-            end = state.rightEdge,
+            start = state.backwardRest,
+            end = state.forwardRest,
             isEnabled = { isEnabledBackward.value },
-            isDragSucceed = { _, end -> backwardEndRect.contains(end) },
+            isDragSucceed = { _, end ->
+                startEndDragSucceeds(dragInteraction, size, PageTurn.Backward, end, state.bindingSide)
+            },
             onChange = { onChange(-1) }
         )
 
@@ -53,13 +52,12 @@ internal fun Modifier.dragStartEnd(
                 PointerBehavior.Default -> NewEdgeCreator.Default()
                 PointerBehavior.PageEdge -> NewEdgeCreator.PageEdge()
             },
+            bindingSide = state.bindingSide,
             getConfig = { start, _ ->
-                val config = if (forwardStartRect.contains(start)) {
-                    forwardConfig
-                } else if (backwardStartRect.contains(start)) {
-                    backwardConfig
-                } else {
-                    null
+                val config = when (startEndDragTurn(dragInteraction, size, start, state.bindingSide)) {
+                    PageTurn.Forward -> forwardConfig
+                    PageTurn.Backward -> backwardConfig
+                    null -> null
                 }
 
                 if (config != null) {

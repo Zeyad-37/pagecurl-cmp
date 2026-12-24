@@ -12,18 +12,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zeyadgasser.pagecurl.ExperimentalPageCurlApi
+import com.zeyadgasser.pagecurl.config.PageCurlConfig.BindingSide
+import com.zeyadgasser.pagecurl.config.rememberPageCurlConfig
 import com.zeyadgasser.pagecurl.page.PageCurl
 import com.zeyadgasser.pagecurl.page.rememberPageCurlState
 
@@ -36,12 +47,20 @@ private data class DemoPage(
     val accent: Color,
 )
 
+@OptIn(ExperimentalPageCurlApi::class)
+private fun gestureHint(side: BindingSide): String {
+    val (forward, backward) = when (side) {
+        BindingSide.Left -> "right" to "left"
+        BindingSide.Right -> "left" to "right"
+    }
+    return "Drag from the $forward edge to turn this page forward, or from the $backward edge to go back. " +
+        "You can also tap the $forward or $backward half of the page."
+}
+
 private val pages = listOf(
     DemoPage(
         title = "PageCurl",
-        body = "A Compose Multiplatform page-turn effect.\n\n" +
-            "Drag from the right edge to turn this page forward, " +
-            "or from the left edge to go back. You can also tap the right or left half of the page.",
+        body = "A Compose Multiplatform page-turn effect.",
         accent = Color(0xFFB3541E),
     ),
     DemoPage(
@@ -82,14 +101,32 @@ fun DemoApp() {
     MaterialTheme {
         Box(modifier = Modifier.fillMaxSize().background(Ink)) {
             val state = rememberPageCurlState()
+            var rightBound by rememberSaveable { mutableStateOf(false) }
+            val bindingSide = if (rightBound) BindingSide.Right else BindingSide.Left
+            val config = rememberPageCurlConfig()
+            SideEffect { config.bindingSide = bindingSide }
 
             PageCurl(
                 count = pages.size,
                 state = state,
+                config = config,
                 modifier = Modifier.fillMaxSize(),
             ) { index ->
-                BookPage(page = pages[index], number = index + 1)
+                val page = pages[index]
+                BookPage(
+                    page = if (index == 0) page.copy(body = "${page.body}\n\n${gestureHint(bindingSide)}") else page,
+                    number = index + 1,
+                )
             }
+
+            BindingSideSwitch(
+                rightBound = rightBound,
+                onChange = { rightBound = it },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .safeDrawingPadding()
+                    .padding(8.dp),
+            )
 
             FpsOverlay(
                 modifier = Modifier
@@ -98,6 +135,26 @@ fun DemoApp() {
                     .padding(8.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun BindingSideSwitch(
+    rightBound: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .background(color = Paper, shape = CircleShape)
+            .toggleable(value = rightBound, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = "Right-bound", style = MaterialTheme.typography.labelLarge, color = Ink)
+        Spacer(modifier = Modifier.width(8.dp))
+        // The row is the toggle, so the switch is only its picture.
+        Switch(checked = rightBound, onCheckedChange = null, modifier = Modifier.height(48.dp))
     }
 }
 

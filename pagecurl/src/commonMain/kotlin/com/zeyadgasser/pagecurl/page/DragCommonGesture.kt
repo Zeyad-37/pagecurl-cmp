@@ -1,6 +1,7 @@
 // Forked from oleksandrbalan/pagecurl v1.5.1 (Apache-2.0) and converted to Compose Multiplatform.
 // Changes vs upstream:
 //   - System.currentTimeMillis() replaced with change.uptimeMillis (PointerInputChange field; CMP-compatible)
+//   - The fold line is mirrored for a right-bound book (PageCurlConfig.bindingSide)
 @file:Suppress("MatchingDeclarationName")
 
 package com.zeyadgasser.pagecurl.page
@@ -20,6 +21,9 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.IntSize
+import com.zeyadgasser.pagecurl.ExperimentalPageCurlApi
+import com.zeyadgasser.pagecurl.config.PageCurlConfig
+import com.zeyadgasser.pagecurl.utils.mirrored
 import com.zeyadgasser.pagecurl.utils.rotate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -34,9 +38,11 @@ internal data class DragConfig(
     val onChange: () -> Unit,
 )
 
+@ExperimentalPageCurlApi
 internal suspend fun PointerInputScope.detectCurlGestures(
     scope: CoroutineScope,
     newEdgeCreator: NewEdgeCreator,
+    bindingSide: PageCurlConfig.BindingSide,
     getConfig: (Offset, Offset) -> DragConfig?,
 ) {
     // Use velocity tracker to support flings
@@ -94,7 +100,7 @@ internal suspend fun PointerInputScope.detectCurlGestures(
                 velocityTracker.addPosition(change.uptimeMillis, change.position)
 
                 scope.launch {
-                    val target = newEdgeCreator.createNew(size, startOffset, change.position)
+                    val target = newEdgeCreator.createNew(size, startOffset, change.position, bindingSide)
                     edge.animateTo(target)
                 }
             }
@@ -134,7 +140,27 @@ internal suspend fun PointerInputScope.detectCustomDragGestures(
 
 internal abstract class NewEdgeCreator {
 
+    /** The fold line for a page bound on the left. */
     abstract fun createNew(size: IntSize, startOffset: Offset, currentOffset: Offset): Edge
+
+    /**
+     * The fold line for a page bound on [bindingSide]. A right-bound page is the mirror image: the pointer is
+     * mirrored on the way in and the fold line on the way out.
+     */
+    @ExperimentalPageCurlApi
+    fun createNew(
+        size: IntSize,
+        startOffset: Offset,
+        currentOffset: Offset,
+        bindingSide: PageCurlConfig.BindingSide,
+    ): Edge = when (bindingSide) {
+        PageCurlConfig.BindingSide.Left -> createNew(size, startOffset, currentOffset)
+
+        PageCurlConfig.BindingSide.Right -> {
+            val width = size.width.toFloat()
+            createNew(size, startOffset.mirrored(width), currentOffset.mirrored(width)).mirrored(width)
+        }
+    }
 
     protected fun createVectors(size: IntSize, startOffset: Offset, currentOffset: Offset): Pair<Offset, Offset> {
         val vector = Offset(size.width.toFloat(), startOffset.y) - currentOffset

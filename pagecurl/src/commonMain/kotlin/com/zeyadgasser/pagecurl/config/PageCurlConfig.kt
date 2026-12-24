@@ -7,6 +7,7 @@ package com.zeyadgasser.pagecurl.config
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -19,6 +20,9 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.zeyadgasser.pagecurl.ExperimentalPageCurlApi
+import com.zeyadgasser.pagecurl.page.Edge
+import com.zeyadgasser.pagecurl.page.PageCurl
+import com.zeyadgasser.pagecurl.page.PageCurlState
 
 private const val DRAG_TYPE_GESTURE = "gesture"
 private const val DRAG_TYPE_START_END = "start_end"
@@ -26,6 +30,8 @@ private const val TAP_TYPE_TARGET = "target"
 
 /**
  * Creates a PageCurlConfig with the default properties and memorizes it.
+ *
+ * The side the book is bound on is not a parameter: set [PageCurlConfig.bindingSide] on the returned config.
  *
  * @param backPageColor Color of the back-page. In majority of use-cases it should be set to the content background
  * color.
@@ -36,6 +42,7 @@ private const val TAP_TYPE_TARGET = "target"
  * @param shadowAlpha The alpha of the [shadowColor].
  * @param shadowRadius Defines how big the shadow is.
  * @param shadowOffset Defines how shadow is shifted from the page. A little shift may add more realism.
+ * The x value is relative to a book bound on the left, see [PageCurlConfig.bindingSide].
  * @param dragForwardEnabled True if forward drag interaction is enabled or not.
  * @param dragBackwardEnabled True if backward drag interaction is enabled or not.
  * @param tapForwardEnabled True if forward tap interaction is enabled or not.
@@ -65,106 +72,7 @@ public fun rememberPageCurlConfig(
     onCustomTap: Density.(IntSize, Offset) -> Boolean = { _, _ -> false },
 ): PageCurlConfig =
     rememberSaveable(
-        saver = listSaver(
-            save = {
-                fun Rect.forSave(): List<Any> =
-                    listOf(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y)
-
-                fun PageCurlConfig.DragInteraction.getRectList(): List<Rect> =
-                    when (this) {
-                        is PageCurlConfig.GestureDragInteraction ->
-                            listOf(forward.target, backward.target)
-
-                        is PageCurlConfig.StartEndDragInteraction ->
-                            listOf(forward.start, forward.end, backward.start, backward.end)
-                    }
-
-                fun PageCurlConfig.TapInteraction.getRectList(): List<Rect> =
-                    when (this) {
-                        is PageCurlConfig.TargetTapInteraction ->
-                            listOf(forward.target, backward.target)
-                    }
-
-                // Use string discriminators instead of .java class references (KMP commonMain)
-                fun PageCurlConfig.DragInteraction.typeKey(): String =
-                    when (this) {
-                        is PageCurlConfig.GestureDragInteraction -> DRAG_TYPE_GESTURE
-                        is PageCurlConfig.StartEndDragInteraction -> DRAG_TYPE_START_END
-                    }
-
-                fun PageCurlConfig.DragInteraction.forSave(): List<Any> =
-                    listOf(typeKey(), pointerBehavior.name) + getRectList().flatMap(Rect::forSave)
-
-                fun PageCurlConfig.TapInteraction.forSave(): List<Any> =
-                    listOf(TAP_TYPE_TARGET) + getRectList().flatMap(Rect::forSave)
-
-                listOf(
-                    (it.backPageColor.value shr 32).toInt(),
-                    it.backPageContentAlpha,
-                    (it.shadowColor.value shr 32).toInt(),
-                    it.shadowAlpha,
-                    it.shadowRadius.value,
-                    it.shadowOffset.x.value,
-                    it.shadowOffset.y.value,
-                    it.dragForwardEnabled,
-                    it.dragBackwardEnabled,
-                    it.tapForwardEnabled,
-                    it.tapBackwardEnabled,
-                    it.tapCustomEnabled,
-                    *it.dragInteraction.forSave().toTypedArray(),
-                    *it.tapInteraction.forSave().toTypedArray(),
-                )
-            },
-            restore = {
-                val iterator = it.iterator()
-                fun Iterator<Any>.nextRect(): Rect =
-                    Rect(next() as Float, next() as Float, next() as Float, next() as Float)
-
-                PageCurlConfig(
-                    Color(iterator.next() as Int),
-                    iterator.next() as Float,
-                    Color(iterator.next() as Int),
-                    iterator.next() as Float,
-                    Dp(iterator.next() as Float),
-                    DpOffset(Dp(iterator.next() as Float), Dp(iterator.next() as Float)),
-                    iterator.next() as Boolean,
-                    iterator.next() as Boolean,
-                    iterator.next() as Boolean,
-                    iterator.next() as Boolean,
-                    iterator.next() as Boolean,
-                    when (iterator.next() as String) {
-                        DRAG_TYPE_GESTURE -> {
-                            PageCurlConfig.GestureDragInteraction(
-                                PageCurlConfig.DragInteraction.PointerBehavior.valueOf(iterator.next() as String),
-                                PageCurlConfig.GestureDragInteraction.Config(iterator.nextRect()),
-                                PageCurlConfig.GestureDragInteraction.Config(iterator.nextRect()),
-                            )
-                        }
-
-                        DRAG_TYPE_START_END -> {
-                            PageCurlConfig.StartEndDragInteraction(
-                                PageCurlConfig.DragInteraction.PointerBehavior.valueOf(iterator.next() as String),
-                                PageCurlConfig.StartEndDragInteraction.Config(iterator.nextRect(), iterator.nextRect()),
-                                PageCurlConfig.StartEndDragInteraction.Config(iterator.nextRect(), iterator.nextRect()),
-                            )
-                        }
-
-                        else -> error("Unable to restore PageCurlConfig DragInteraction")
-                    },
-                    when (iterator.next() as String) {
-                        TAP_TYPE_TARGET -> {
-                            PageCurlConfig.TargetTapInteraction(
-                                PageCurlConfig.TargetTapInteraction.Config(iterator.nextRect()),
-                                PageCurlConfig.TargetTapInteraction.Config(iterator.nextRect()),
-                            )
-                        }
-
-                        else -> error("Unable to restore PageCurlConfig TapInteraction")
-                    },
-                    onCustomTap
-                )
-            }
-        )
+        saver = pageCurlConfigSaver(onCustomTap)
     ) {
         PageCurlConfig(
             backPageColor = backPageColor,
@@ -194,6 +102,118 @@ public fun rememberPageCurlConfig(
         config.shadowColor = shadowColor
     }
 
+/** Saves a [PageCurlConfig] as a flat list and restores it, reading by position. */
+@ExperimentalPageCurlApi
+internal fun pageCurlConfigSaver(
+    onCustomTap: Density.(IntSize, Offset) -> Boolean,
+): Saver<PageCurlConfig, Any> =
+    listSaver(
+        save = {
+            fun Rect.forSave(): List<Any> =
+                listOf(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y)
+
+            fun PageCurlConfig.DragInteraction.getRectList(): List<Rect> =
+                when (this) {
+                    is PageCurlConfig.GestureDragInteraction ->
+                        listOf(forward.target, backward.target)
+
+                    is PageCurlConfig.StartEndDragInteraction ->
+                        listOf(forward.start, forward.end, backward.start, backward.end)
+                }
+
+            fun PageCurlConfig.TapInteraction.getRectList(): List<Rect> =
+                when (this) {
+                    is PageCurlConfig.TargetTapInteraction ->
+                        listOf(forward.target, backward.target)
+                }
+
+            // Use string discriminators instead of .java class references (KMP commonMain)
+            fun PageCurlConfig.DragInteraction.typeKey(): String =
+                when (this) {
+                    is PageCurlConfig.GestureDragInteraction -> DRAG_TYPE_GESTURE
+                    is PageCurlConfig.StartEndDragInteraction -> DRAG_TYPE_START_END
+                }
+
+            fun PageCurlConfig.DragInteraction.forSave(): List<Any> =
+                listOf(typeKey(), pointerBehavior.name) + getRectList().flatMap(Rect::forSave)
+
+            fun PageCurlConfig.TapInteraction.forSave(): List<Any> =
+                listOf(TAP_TYPE_TARGET) + getRectList().flatMap(Rect::forSave)
+
+            listOf(
+                (it.backPageColor.value shr 32).toInt(),
+                it.backPageContentAlpha,
+                (it.shadowColor.value shr 32).toInt(),
+                it.shadowAlpha,
+                it.shadowRadius.value,
+                it.shadowOffset.x.value,
+                it.shadowOffset.y.value,
+                it.dragForwardEnabled,
+                it.dragBackwardEnabled,
+                it.tapForwardEnabled,
+                it.tapBackwardEnabled,
+                it.tapCustomEnabled,
+                *it.dragInteraction.forSave().toTypedArray(),
+                *it.tapInteraction.forSave().toTypedArray(),
+                // Appended last, so that a list saved without it still restores.
+                it.bindingSide.name,
+            )
+        },
+        restore = {
+            val iterator = it.iterator()
+            fun Iterator<Any>.nextRect(): Rect =
+                Rect(next() as Float, next() as Float, next() as Float, next() as Float)
+
+            PageCurlConfig(
+                Color(iterator.next() as Int),
+                iterator.next() as Float,
+                Color(iterator.next() as Int),
+                iterator.next() as Float,
+                Dp(iterator.next() as Float),
+                DpOffset(Dp(iterator.next() as Float), Dp(iterator.next() as Float)),
+                iterator.next() as Boolean,
+                iterator.next() as Boolean,
+                iterator.next() as Boolean,
+                iterator.next() as Boolean,
+                iterator.next() as Boolean,
+                when (iterator.next() as String) {
+                    DRAG_TYPE_GESTURE -> {
+                        PageCurlConfig.GestureDragInteraction(
+                            PageCurlConfig.DragInteraction.PointerBehavior.valueOf(iterator.next() as String),
+                            PageCurlConfig.GestureDragInteraction.Config(iterator.nextRect()),
+                            PageCurlConfig.GestureDragInteraction.Config(iterator.nextRect()),
+                        )
+                    }
+
+                    DRAG_TYPE_START_END -> {
+                        PageCurlConfig.StartEndDragInteraction(
+                            PageCurlConfig.DragInteraction.PointerBehavior.valueOf(iterator.next() as String),
+                            PageCurlConfig.StartEndDragInteraction.Config(iterator.nextRect(), iterator.nextRect()),
+                            PageCurlConfig.StartEndDragInteraction.Config(iterator.nextRect(), iterator.nextRect()),
+                        )
+                    }
+
+                    else -> error("Unable to restore PageCurlConfig DragInteraction")
+                },
+                when (iterator.next() as String) {
+                    TAP_TYPE_TARGET -> {
+                        PageCurlConfig.TargetTapInteraction(
+                            PageCurlConfig.TargetTapInteraction.Config(iterator.nextRect()),
+                            PageCurlConfig.TargetTapInteraction.Config(iterator.nextRect()),
+                        )
+                    }
+
+                    else -> error("Unable to restore PageCurlConfig TapInteraction")
+                },
+                onCustomTap
+            ).also { config ->
+                if (iterator.hasNext()) {
+                    config.bindingSide = PageCurlConfig.BindingSide.valueOf(iterator.next() as String)
+                }
+            }
+        }
+    )
+
 /**
  * The configuration for PageCurl.
  *
@@ -206,6 +226,7 @@ public fun rememberPageCurlConfig(
  * @param shadowAlpha The alpha of the [shadowColor].
  * @param shadowRadius Defines how big the shadow is.
  * @param shadowOffset Defines how shadow is shifted from the page. A little shift may add more realism.
+ * The x value is relative to a book bound on the left, see [PageCurlConfig.bindingSide].
  * @param dragForwardEnabled True if forward drag interaction is enabled or not.
  * @param dragBackwardEnabled True if backward drag interaction is enabled or not.
  * @param tapForwardEnabled True if forward tap interaction is enabled or not.
@@ -248,7 +269,10 @@ public class PageCurlConfig(
     /** Defines how big the shadow is. */
     public var shadowRadius: Dp by mutableStateOf(shadowRadius)
 
-    /** Defines how shadow is shifted from the page. */
+    /**
+     * Defines how shadow is shifted from the page. The value is relative to a book bound on the left: with
+     * [BindingSide.Right] the x offset is mirrored together with the page.
+     */
     public var shadowOffset: DpOffset by mutableStateOf(shadowOffset)
 
     /** True if forward drag interaction is enabled or not. */
@@ -266,11 +290,53 @@ public class PageCurlConfig(
     /** True if custom tap interaction is enabled or not, see [onCustomTap]. */
     public var tapCustomEnabled: Boolean by mutableStateOf(tapCustomEnabled)
 
-    /** The drag interaction setting. */
+    /**
+     * The drag interaction setting.
+     *
+     * The drag gesture reads it on the first touch after it starts. A new value of the same kind
+     * ([StartEndDragInteraction] or [GestureDragInteraction]) assigned before that touch is used. Assigned later,
+     * it is ignored until the gesture restarts, for example when [bindingSide] or the size of [PageCurl] changes.
+     * Assigning the other kind restarts the gesture at once, and a drag then in progress is dropped without
+     * settling.
+     */
     public var dragInteraction: DragInteraction by mutableStateOf(dragInteraction)
 
     /** The tap interaction setting. */
     public var tapInteraction: TapInteraction by mutableStateOf(tapInteraction)
+
+    /**
+     * The side the book is bound on, which decides the direction pages turn. [BindingSide.Left] by default.
+     *
+     * With [BindingSide.Right] the next page is turned by dragging from the left edge towards the right one, and
+     * the previous page by dragging from the right edge. Page indices do not change: "next" is still the current
+     * page plus one, and `progress` keeps its sign (positive going forward).
+     *
+     * This is a physical setting of the book. The library does not read the layout direction; a caller which
+     * wants right-to-left layouts to turn this way sets it.
+     *
+     * The library mirrors its own defaults: drag and tap zones, rest edges, the built-in [PageCurlState.next]
+     * and [PageCurlState.prev] animations, the curl and the shadow. Values a caller passes explicitly are in
+     * physical coordinates and are never remapped, namely:
+     *
+     * - zones in [dragInteraction] and [tapInteraction] which differ from the library defaults. The comparison is
+     *   by value and covers the forward and backward zones together: if either differs, both are used as written;
+     * - the [Edge] values inside a custom animation block given to [PageCurlState.next] or [PageCurlState.prev];
+     * - the size and position given to [onCustomTap].
+     *
+     * With a right-bound book every page must be as wide as [PageCurl].
+     *
+     * The value is saved and restored with the config.
+     */
+    public var bindingSide: BindingSide by mutableStateOf(BindingSide.Left)
+
+    /** The side of the page the book is bound on. */
+    public enum class BindingSide {
+        /** Pages hinge on the left and the next page is turned from the right edge. */
+        Left,
+
+        /** Pages hinge on the right and the next page is turned from the left edge. */
+        Right,
+    }
 
     /** The drag interaction setting. */
     public sealed interface DragInteraction {
@@ -283,13 +349,15 @@ public class PageCurlConfig(
             /** The default behavior anchors "page flip" to the user's finger. */
             Default,
 
-            /** In the page-edge behavior the right edge of the current page is anchored to the user's finger. */
+            /** In the page-edge behavior the free edge of the current page is anchored to the user's finger. */
             PageEdge;
         }
     }
 
     /**
      * The drag interaction setting based on where user start and end drag gesture inside the PageCurl.
+     *
+     * The default zones follow [bindingSide]; other zones are physical, see [bindingSide].
      *
      * @property pointerBehavior The pointer behavior during drag interaction.
      * @property forward The forward drag configuration.
@@ -312,6 +380,8 @@ public class PageCurlConfig(
 
     /**
      * The drag interaction setting based on the direction where drag has been started.
+     *
+     * The swipe direction which turns forward follows [bindingSide]; the target zones are physical.
      *
      * @property pointerBehavior The pointer behavior during drag interaction.
      * @property forward The forward drag configuration.
@@ -336,6 +406,8 @@ public class PageCurlConfig(
 
     /**
      * The tap interaction setting based on where user taps inside the PageCurl.
+     *
+     * The default zones follow [bindingSide]; other zones are physical, see [bindingSide].
      *
      * @property forward The forward tap configuration.
      * @property backward The backward tap configuration.

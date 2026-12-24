@@ -75,6 +75,40 @@ right / left half work too. Use `rememberPageCurlState()` to observe or drive th
 programmatically, and `rememberPageCurlConfig()` to configure shadow color / alpha / radius /
 offset, back-page color, and drag & tap interaction zones.
 
+### Right-bound books
+
+Set `bindingSide` on the config to bind the book on the right, as an Arabic or Hebrew book is (from 2.2.0).
+The next page is then dragged from the left edge and the previous one from the right edge:
+
+```kotlin
+@OptIn(ExperimentalPageCurlApi::class)
+@Composable
+fun RightBoundBook(pages: List<String>, rightToLeft: Boolean) {
+    val config = rememberPageCurlConfig()
+    SideEffect {
+        config.bindingSide =
+            if (rightToLeft) PageCurlConfig.BindingSide.Right else PageCurlConfig.BindingSide.Left
+    }
+
+    PageCurl(count = pages.size, config = config) { index ->
+        // With a right-bound book every page must be as wide as PageCurl.
+        Text(pages[index], Modifier.fillMaxSize())
+    }
+}
+```
+
+The default is `Left`. The library does not read the layout direction, so pass it in if the book should follow it.
+Page indices do not change: "next" is still the current page plus one.
+
+The library mirrors its own defaults: drag and tap zones, the built-in `next()` / `prev()` animations, the curl
+and the shadow (`shadowOffset.x` included). Values you pass explicitly are physical coordinates and are not
+remapped, so mirror them yourself:
+
+- drag and tap zones that differ from the library defaults (if either the forward or the backward zone differs,
+  both are used as written);
+- the `Edge` values inside a custom `next { }` or `prev { }` block;
+- the positions given to `onCustomTap`.
+
 ## Samples
 
 The `sample/` directory contains one shared demo UI (`sample/shared`, plain `commonMain`
