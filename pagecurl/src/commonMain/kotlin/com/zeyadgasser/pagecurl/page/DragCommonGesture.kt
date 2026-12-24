@@ -1,6 +1,7 @@
 // Forked from oleksandrbalan/pagecurl v1.5.1 (Apache-2.0) and converted to Compose Multiplatform.
 // Changes vs upstream:
 //   - System.currentTimeMillis() replaced with change.uptimeMillis (PointerInputChange field; CMP-compatible)
+//   - The fold line is mirrored for a right-bound book (PageCurlConfig.bindingSide)
 @file:Suppress("MatchingDeclarationName")
 
 package com.zeyadgasser.pagecurl.page

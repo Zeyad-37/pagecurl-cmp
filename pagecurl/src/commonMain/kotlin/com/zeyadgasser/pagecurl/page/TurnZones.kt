@@ -1,3 +1,5 @@
+// Forked from oleksandrbalan/pagecurl v1.5.1 (Apache-2.0) and converted to Compose Multiplatform.
+// Changes vs upstream: the choice of turn, moved out of the gesture files, follows PageCurlConfig.bindingSide.
 package com.zeyadgasser.pagecurl.page
 
 import androidx.compose.ui.geometry.Offset

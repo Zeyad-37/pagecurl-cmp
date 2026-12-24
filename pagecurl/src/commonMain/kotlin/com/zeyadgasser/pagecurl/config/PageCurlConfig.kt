@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.zeyadgasser.pagecurl.ExperimentalPageCurlApi
 import com.zeyadgasser.pagecurl.page.Edge
+import com.zeyadgasser.pagecurl.page.PageCurl
 import com.zeyadgasser.pagecurl.page.PageCurlState
 
 private const val DRAG_TYPE_GESTURE = "gesture"
@@ -29,6 +30,8 @@ private const val TAP_TYPE_TARGET = "target"
 
 /**
  * Creates a PageCurlConfig with the default properties and memorizes it.
+ *
+ * The side the book is bound on is not a parameter: set [PageCurlConfig.bindingSide] on the returned config.
  *
  * @param backPageColor Color of the back-page. In majority of use-cases it should be set to the content background
  * color.
@@ -39,6 +42,7 @@ private const val TAP_TYPE_TARGET = "target"
  * @param shadowAlpha The alpha of the [shadowColor].
  * @param shadowRadius Defines how big the shadow is.
  * @param shadowOffset Defines how shadow is shifted from the page. A little shift may add more realism.
+ * The x value is relative to a book bound on the left, see [PageCurlConfig.bindingSide].
  * @param dragForwardEnabled True if forward drag interaction is enabled or not.
  * @param dragBackwardEnabled True if backward drag interaction is enabled or not.
  * @param tapForwardEnabled True if forward tap interaction is enabled or not.
@@ -222,6 +226,7 @@ internal fun pageCurlConfigSaver(
  * @param shadowAlpha The alpha of the [shadowColor].
  * @param shadowRadius Defines how big the shadow is.
  * @param shadowOffset Defines how shadow is shifted from the page. A little shift may add more realism.
+ * The x value is relative to a book bound on the left, see [PageCurlConfig.bindingSide].
  * @param dragForwardEnabled True if forward drag interaction is enabled or not.
  * @param dragBackwardEnabled True if backward drag interaction is enabled or not.
  * @param tapForwardEnabled True if forward tap interaction is enabled or not.
@@ -285,7 +290,15 @@ public class PageCurlConfig(
     /** True if custom tap interaction is enabled or not, see [onCustomTap]. */
     public var tapCustomEnabled: Boolean by mutableStateOf(tapCustomEnabled)
 
-    /** The drag interaction setting. */
+    /**
+     * The drag interaction setting.
+     *
+     * The drag gesture reads it on the first touch after it starts. A new value of the same kind
+     * ([StartEndDragInteraction] or [GestureDragInteraction]) assigned before that touch is used. Assigned later,
+     * it is ignored until the gesture restarts, for example when [bindingSide] or the size of [PageCurl] changes.
+     * Assigning the other kind restarts the gesture at once, and a drag then in progress is dropped without
+     * settling.
+     */
     public var dragInteraction: DragInteraction by mutableStateOf(dragInteraction)
 
     /** The tap interaction setting. */
@@ -309,6 +322,10 @@ public class PageCurlConfig(
      *   by value and covers the forward and backward zones together: if either differs, both are used as written;
      * - the [Edge] values inside a custom animation block given to [PageCurlState.next] or [PageCurlState.prev];
      * - the size and position given to [onCustomTap].
+     *
+     * With a right-bound book every page must be as wide as [PageCurl].
+     *
+     * The value is saved and restored with the config.
      */
     public var bindingSide: BindingSide by mutableStateOf(BindingSide.Left)
 
@@ -340,9 +357,9 @@ public class PageCurlConfig(
     /**
      * The drag interaction setting based on where user start and end drag gesture inside the PageCurl.
      *
-     * @property pointerBehavior The pointer behavior during drag interaction.
      * The default zones follow [bindingSide]; other zones are physical, see [bindingSide].
      *
+     * @property pointerBehavior The pointer behavior during drag interaction.
      * @property forward The forward drag configuration.
      * @property backward The backward drag configuration.
      */
@@ -364,9 +381,9 @@ public class PageCurlConfig(
     /**
      * The drag interaction setting based on the direction where drag has been started.
      *
-     * @property pointerBehavior The pointer behavior during drag interaction.
      * The swipe direction which turns forward follows [bindingSide]; the target zones are physical.
      *
+     * @property pointerBehavior The pointer behavior during drag interaction.
      * @property forward The forward drag configuration.
      * @property backward The backward drag configuration.
      */

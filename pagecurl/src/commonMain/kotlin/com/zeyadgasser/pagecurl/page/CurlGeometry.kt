@@ -1,3 +1,5 @@
+// Forked from oleksandrbalan/pagecurl v1.5.1 (Apache-2.0) and converted to Compose Multiplatform.
+// Changes vs upstream: the curl geometry, moved out of CurlDraw.kt, can be mirrored for a right-bound book.
 package com.zeyadgasser.pagecurl.page
 
 import androidx.compose.ui.geometry.Offset

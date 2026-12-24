@@ -91,7 +91,8 @@ fun RightBoundBook(pages: List<String>, rightToLeft: Boolean) {
     }
 
     PageCurl(count = pages.size, config = config) { index ->
-        Text(pages[index])
+        // With a right-bound book every page must be as wide as PageCurl.
+        Text(pages[index], Modifier.fillMaxSize())
     }
 }
 ```
