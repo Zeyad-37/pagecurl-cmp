@@ -199,7 +199,7 @@ public class PageCurlState(
      * mirrored: for a right-bound book the block animates from the left side to the right one.
      */
     public suspend fun next(
-        block: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = defaultNext(boundOn),
+        block: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = defaultNext(layoutBindingSide),
     ) {
         internalState?.animateTo(
             target = { current + 1 },
@@ -215,7 +215,7 @@ public class PageCurlState(
      * mirrored: for a right-bound book the block animates from the right side to the left one.
      */
     public suspend fun prev(
-        block: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = defaultPrev(boundOn),
+        block: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = defaultPrev(layoutBindingSide),
     ) {
         internalState?.animateTo(
             target = { current - 1 },
@@ -224,7 +224,7 @@ public class PageCurlState(
     }
 
     /** The binding side of the last layout. Before the first one there is nothing to animate. */
-    private val boundOn: PageCurlConfig.BindingSide
+    private val layoutBindingSide: PageCurlConfig.BindingSide
         get() = internalState?.bindingSide ?: PageCurlConfig.BindingSide.Left
 
     internal inner class InternalState(

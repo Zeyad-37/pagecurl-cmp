@@ -94,14 +94,14 @@ public fun PageCurl(
 
                 if (updatedCurrent < state.max) {
                     val forward = internalState.forward.value
-                    Box(Modifier.drawCurl(updatedConfig, forward.top, forward.bottom)) {
+                    Box(Modifier.drawCurl(updatedConfig, forward.top, forward.bottom, internalState.bindingSide)) {
                         content(updatedCurrent)
                     }
                 }
 
                 if (updatedCurrent > 0) {
                     val backward = internalState.backward.value
-                    Box(Modifier.drawCurl(updatedConfig, backward.top, backward.bottom)) {
+                    Box(Modifier.drawCurl(updatedConfig, backward.top, backward.bottom, internalState.bindingSide)) {
                         content(updatedCurrent - 1)
                     }
                 }

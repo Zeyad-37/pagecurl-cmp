@@ -29,15 +29,16 @@ internal fun Modifier.drawCurl(
     config: PageCurlConfig,
     posA: Offset,
     posB: Offset,
+    bindingSide: PageCurlConfig.BindingSide,
 ): Modifier = drawWithCache {
-    when (val geometry = curlGeometry(size, posA, posB, config.bindingSide)) {
+    when (val geometry = curlGeometry(size, posA, posB, bindingSide)) {
         CurlGeometry.Hidden -> drawNothing()
         CurlGeometry.Flat -> drawOnlyContent()
         is CurlGeometry.Folded -> {
             // That is the easy part, prepare a lambda to draw the content clipped by the curl line
             val drawClippedContent = prepareClippedContent(geometry.front)
             // That is the tricky part, prepare a lambda to draw the back-page with the shadow
-            val drawCurl = prepareCurl(config, geometry)
+            val drawCurl = prepareCurl(config, geometry, bindingSide)
 
             onDrawWithContent {
                 drawClippedContent()
@@ -79,6 +80,7 @@ private fun CacheDrawScope.prepareClippedContent(
 private fun CacheDrawScope.prepareCurl(
     config: PageCurlConfig,
     geometry: CurlGeometry.Folded,
+    bindingSide: PageCurlConfig.BindingSide,
 ): ContentDrawScope.() -> Unit {
     val polygon = geometry.back
     val topCurlOffset = geometry.top
@@ -104,7 +106,7 @@ private fun CacheDrawScope.prepareCurl(
                 shadowOffset = shadowOffsetInPageSpace(
                     offsetPx = Offset(config.shadowOffset.x.toPx(), config.shadowOffset.y.toPx()),
                     angle = angle,
-                    bindingSide = config.bindingSide,
+                    bindingSide = bindingSide,
                 ),
             )
         }

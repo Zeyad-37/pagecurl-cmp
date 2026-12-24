@@ -30,7 +30,9 @@ internal fun Modifier.dragStartEnd(
             start = state.forwardRest,
             end = state.backwardRest,
             isEnabled = { isEnabledForward.value },
-            isDragSucceed = { _, end -> startEndDragSucceeds(dragInteraction, size, PageTurn.Forward, end, state.bindingSide) },
+            isDragSucceed = { _, end ->
+                startEndDragSucceeds(dragInteraction, size, PageTurn.Forward, end, state.bindingSide)
+            },
             onChange = { onChange(+1) }
         )
         val backwardConfig = DragConfig(
@@ -38,7 +40,9 @@ internal fun Modifier.dragStartEnd(
             start = state.backwardRest,
             end = state.forwardRest,
             isEnabled = { isEnabledBackward.value },
-            isDragSucceed = { _, end -> startEndDragSucceeds(dragInteraction, size, PageTurn.Backward, end, state.bindingSide) },
+            isDragSucceed = { _, end ->
+                startEndDragSucceeds(dragInteraction, size, PageTurn.Backward, end, state.bindingSide)
+            },
             onChange = { onChange(-1) }
         )
 
