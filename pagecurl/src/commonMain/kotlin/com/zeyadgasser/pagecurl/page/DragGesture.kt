@@ -8,7 +8,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import com.zeyadgasser.pagecurl.ExperimentalPageCurlApi
 import com.zeyadgasser.pagecurl.config.PageCurlConfig
 import com.zeyadgasser.pagecurl.config.PageCurlConfig.DragInteraction.PointerBehavior
-import com.zeyadgasser.pagecurl.utils.multiply
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -25,15 +24,12 @@ internal fun Modifier.dragGesture(
     val isEnabledBackward = rememberUpdatedState(enabledBackward)
 
     pointerInput(state) {
-        val forwardTargetRect by lazy { dragInteraction.forward.target.multiply(size) }
-        val backwardTargetRect by lazy { dragInteraction.backward.target.multiply(size) }
-
         val forwardConfig = DragConfig(
             edge = state.forward,
             start = state.rightEdge,
             end = state.leftEdge,
             isEnabled = { isEnabledForward.value },
-            isDragSucceed = { start, end -> end.x < start.x },
+            isDragSucceed = { start, end -> isSwipeToward(PageTurn.Forward, start, end) },
             onChange = { onChange(+1) }
         )
         val backwardConfig = DragConfig(
@@ -41,7 +37,7 @@ internal fun Modifier.dragGesture(
             start = state.leftEdge,
             end = state.rightEdge,
             isEnabled = { isEnabledBackward.value },
-            isDragSucceed = { start, end -> end.x > start.x },
+            isDragSucceed = { start, end -> isSwipeToward(PageTurn.Backward, start, end) },
             onChange = { onChange(-1) }
         )
 
@@ -52,12 +48,10 @@ internal fun Modifier.dragGesture(
                 PointerBehavior.PageEdge -> NewEdgeCreator.PageEdge()
             },
             getConfig = { start, end ->
-                val config = if (forwardTargetRect.contains(start) && end.x < start.x) {
-                    forwardConfig
-                } else if (backwardTargetRect.contains(start) && end.x > start.x) {
-                    backwardConfig
-                } else {
-                    null
+                val config = when (gestureDragTurn(dragInteraction, size, start, end)) {
+                    PageTurn.Forward -> forwardConfig
+                    PageTurn.Backward -> backwardConfig
+                    null -> null
                 }
 
                 if (config != null) {

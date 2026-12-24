@@ -275,24 +275,35 @@ public data class Edge(val top: Offset, val bottom: Offset) {
     }
 }
 
+/** The fold lines of a built-in turn: where it starts, where it passes mid-way and where it comes to rest. */
+internal data class TurnKeyframes(val from: Edge, val middle: Edge, val to: Edge)
+
+internal fun defaultForwardKeyframes(size: Size): TurnKeyframes =
+    TurnKeyframes(from = size.end, middle = size.middle, to = size.start)
+
+internal fun defaultBackwardKeyframes(size: Size): TurnKeyframes =
+    TurnKeyframes(from = size.start, middle = size.middle, to = size.end)
+
 private val DefaultNext: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = { size ->
+    val frames = defaultForwardKeyframes(size)
     animateTo(
-        targetValue = size.start,
+        targetValue = frames.to,
         animationSpec = keyframes {
             durationMillis = DefaultAnimDuration
-            size.end at 0
-            size.middle at DefaultMidPointDuration
+            frames.from at 0
+            frames.middle at DefaultMidPointDuration
         }
     )
 }
 
 private val DefaultPrev: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = { size ->
+    val frames = defaultBackwardKeyframes(size)
     animateTo(
-        targetValue = size.end,
+        targetValue = frames.to,
         animationSpec = keyframes {
             durationMillis = DefaultAnimDuration
-            size.start at 0
-            size.middle at DefaultAnimDuration - DefaultMidPointDuration
+            frames.from at 0
+            frames.middle at DefaultAnimDuration - DefaultMidPointDuration
         }
     )
 }

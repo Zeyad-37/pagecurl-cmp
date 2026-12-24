@@ -8,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import com.zeyadgasser.pagecurl.ExperimentalPageCurlApi
 import com.zeyadgasser.pagecurl.config.PageCurlConfig
-import com.zeyadgasser.pagecurl.utils.multiply
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -33,18 +32,17 @@ internal fun Modifier.tapGesture(
             return@awaitEachGesture
         }
 
-        if (config.tapForwardEnabled && tapInteraction.forward.target.multiply(size).contains(up.position)) {
-            scope.launch {
-                onTapForward()
-            }
-            return@awaitEachGesture
-        }
-
-        if (config.tapBackwardEnabled && tapInteraction.backward.target.multiply(size).contains(up.position)) {
-            scope.launch {
-                onTapBackward()
-            }
-            return@awaitEachGesture
+        val turn = tapTurn(
+            interaction = tapInteraction,
+            size = size,
+            position = up.position,
+            forwardEnabled = config.tapForwardEnabled,
+            backwardEnabled = config.tapBackwardEnabled,
+        )
+        when (turn) {
+            PageTurn.Forward -> scope.launch { onTapForward() }
+            PageTurn.Backward -> scope.launch { onTapBackward() }
+            null -> Unit
         }
     }
 }
