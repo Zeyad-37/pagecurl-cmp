@@ -1,4 +1,5 @@
-// Vendored from oleksandrbalan/pagecurl v1.5.1 (Apache-2.0), verbatim — CMP-clean, no changes required
+// Forked from oleksandrbalan/pagecurl v1.5.1 (Apache-2.0).
+// Changes vs upstream: the choice of turn moved to TurnZones.kt and follows PageCurlConfig.bindingSide.
 package com.zeyadgasser.pagecurl.page
 
 import androidx.compose.runtime.rememberUpdatedState
@@ -26,18 +27,18 @@ internal fun Modifier.dragGesture(
     pointerInput(state) {
         val forwardConfig = DragConfig(
             edge = state.forward,
-            start = state.rightEdge,
-            end = state.leftEdge,
+            start = state.forwardRest,
+            end = state.backwardRest,
             isEnabled = { isEnabledForward.value },
-            isDragSucceed = { start, end -> isSwipeToward(PageTurn.Forward, start, end) },
+            isDragSucceed = { start, end -> isSwipeToward(PageTurn.Forward, start, end, state.bindingSide) },
             onChange = { onChange(+1) }
         )
         val backwardConfig = DragConfig(
             edge = state.backward,
-            start = state.leftEdge,
-            end = state.rightEdge,
+            start = state.backwardRest,
+            end = state.forwardRest,
             isEnabled = { isEnabledBackward.value },
-            isDragSucceed = { start, end -> isSwipeToward(PageTurn.Backward, start, end) },
+            isDragSucceed = { start, end -> isSwipeToward(PageTurn.Backward, start, end, state.bindingSide) },
             onChange = { onChange(-1) }
         )
 
@@ -47,8 +48,9 @@ internal fun Modifier.dragGesture(
                 PointerBehavior.Default -> NewEdgeCreator.Default()
                 PointerBehavior.PageEdge -> NewEdgeCreator.PageEdge()
             },
+            bindingSide = state.bindingSide,
             getConfig = { start, end ->
-                val config = when (gestureDragTurn(dragInteraction, size, start, end)) {
+                val config = when (gestureDragTurn(dragInteraction, size, start, end, state.bindingSide)) {
                     PageTurn.Forward -> forwardConfig
                     PageTurn.Backward -> backwardConfig
                     null -> null

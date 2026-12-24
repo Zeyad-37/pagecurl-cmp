@@ -3,11 +3,14 @@ package com.zeyadgasser.pagecurl.page
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
+import com.zeyadgasser.pagecurl.ExperimentalPageCurlApi
+import com.zeyadgasser.pagecurl.config.PageCurlConfig
 import com.zeyadgasser.pagecurl.utils.Polygon
 import com.zeyadgasser.pagecurl.utils.lineLineIntersection
 import com.zeyadgasser.pagecurl.utils.rotate
 import kotlin.math.PI
 import kotlin.math.max
+import kotlin.math.min
 
 /** What has to be drawn for a page whose curl line runs between two points. */
 internal sealed interface CurlGeometry {
@@ -34,16 +37,27 @@ internal sealed interface CurlGeometry {
     ) : CurlGeometry
 }
 
-internal fun curlGeometry(size: Size, posA: Offset, posB: Offset): CurlGeometry {
-    // Fast-check if curl is in left most position (gesture is fully completed)
+@OptIn(ExperimentalPageCurlApi::class)
+internal fun curlGeometry(
+    size: Size,
+    posA: Offset,
+    posB: Offset,
+    bindingSide: PageCurlConfig.BindingSide = PageCurlConfig.BindingSide.Left,
+): CurlGeometry {
+    val rect = size.toRect()
+    val atLeftSide = posA == rect.topLeft && posB == rect.bottomLeft
+    val atRightSide = posA == rect.topRight && posB == rect.bottomRight
+    val isRightBound = bindingSide == PageCurlConfig.BindingSide.Right
+
+    // Fast-check if curl is at the binding (gesture is fully completed)
     // In such case do not bother and draw nothing
-    if (posA == size.toRect().topLeft && posB == size.toRect().bottomLeft) {
+    if (if (isRightBound) atRightSide else atLeftSide) {
         return CurlGeometry.Hidden
     }
 
-    // Fast-check if curl is in right most position (gesture is not yet started)
+    // Fast-check if curl is at the free side (gesture is not yet started)
     // In such case do not bother and draw the full content
-    if (posA == size.toRect().topRight && posB == size.toRect().bottomRight) {
+    if (if (isRightBound) atLeftSide else atRightSide) {
         return CurlGeometry.Flat
     }
 
@@ -64,21 +78,24 @@ internal fun curlGeometry(size: Size, posA: Offset, posB: Offset): CurlGeometry 
         return CurlGeometry.Flat
     }
 
-    // Limit x coordinates of both intersections to be at least 0, so that page does not look like it was torn
-    val top = Offset(max(0f, topIntersection.x), topIntersection.y)
-    val bottom = Offset(max(0f, bottomIntersection.x), bottomIntersection.y)
+    // Keep both intersections from crossing the binding, so that page does not look like it was torn
+    fun Offset.heldAtBinding(): Offset =
+        Offset(if (isRightBound) min(size.width, x) else max(0f, x), y)
+
+    val top = topIntersection.heldAtBinding()
+    val bottom = bottomIntersection.heldAtBinding()
 
     return CurlGeometry.Folded(
         top = top,
         bottom = bottom,
-        front = frontPagePolygon(size, top, bottom),
-        back = backPagePolygon(size, top, bottom),
+        front = frontPagePolygon(size, top, bottom, bindingX = if (isRightBound) size.width else 0f),
+        back = if (isRightBound) rightBoundBackPagePolygon(size, top, bottom) else backPagePolygon(size, top, bottom),
     )
 }
 
-/** A quadrilateral from the left side of the page to the intersection points. */
-private fun frontPagePolygon(size: Size, top: Offset, bottom: Offset): Polygon =
-    Polygon(listOf(Offset.Zero, top, bottom, Offset(0f, size.height)))
+/** A quadrilateral from the binding side of the page to the intersection points. */
+private fun frontPagePolygon(size: Size, top: Offset, bottom: Offset, bindingX: Float): Polygon =
+    Polygon(listOf(Offset(bindingX, 0f), top, bottom, Offset(bindingX, size.height)))
 
 /**
  * A quadrilateral of the part of the page which should be mirrored as the back-page.
@@ -123,8 +140,51 @@ private fun backPagePolygon(size: Size, top: Offset, bottom: Offset): Polygon =
     )
 
 /**
- * The shadow offset to hand to the platform shadow, which draws inside the back-page transform (mirror, then
- * rotate by [angle]). Undoing that transform here makes the shadow fall in a fixed screen direction.
+ * [backPagePolygon] for a page bound on the right, whose free side is the left one. The vertices are still listed
+ * clockwise, which is why this is not a plain reflection of the left-bound list.
  */
-internal fun shadowOffsetInPageSpace(offsetPx: Offset, angle: Float): Offset =
-    Offset(-offsetPx.x, offsetPx.y).rotate(2 * PI.toFloat() - angle)
+private fun rightBoundBackPagePolygon(size: Size, top: Offset, bottom: Offset): Polygon =
+    Polygon(
+        sequence {
+            suspend fun SequenceScope<Offset>.yieldEndSideInterception() {
+                val offset = lineLineIntersection(
+                    top, bottom,
+                    Offset(0f, 0f), Offset(0f, size.height)
+                ) ?: return
+                yield(offset)
+                yield(offset)
+            }
+
+            if (top.x > 0f) {
+                yield(Offset(0f, top.y))
+                yield(top)
+            } else {
+                yieldEndSideInterception()
+            }
+
+            if (bottom.x > 0f) {
+                yield(bottom)
+                yield(Offset(0f, size.height))
+            } else {
+                yieldEndSideInterception()
+            }
+        }.toList()
+    )
+
+/**
+ * The shadow offset to hand to the platform shadow, which draws inside the back-page transform (mirror, then
+ * rotate by [angle]). Undoing that transform here makes the shadow fall in a fixed screen direction: [offsetPx]
+ * itself for a left-bound book, and its reflection for a right-bound one.
+ */
+@OptIn(ExperimentalPageCurlApi::class)
+internal fun shadowOffsetInPageSpace(
+    offsetPx: Offset,
+    angle: Float,
+    bindingSide: PageCurlConfig.BindingSide = PageCurlConfig.BindingSide.Left,
+): Offset {
+    val beforeRotation = when (bindingSide) {
+        PageCurlConfig.BindingSide.Left -> Offset(-offsetPx.x, offsetPx.y)
+        PageCurlConfig.BindingSide.Right -> offsetPx
+    }
+    return beforeRotation.rotate(2 * PI.toFloat() - angle)
+}

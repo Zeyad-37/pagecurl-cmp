@@ -1,4 +1,5 @@
-// Vendored from oleksandrbalan/pagecurl v1.5.1 (Apache-2.0), verbatim — CMP-clean, no changes required
+// Forked from oleksandrbalan/pagecurl v1.5.1 (Apache-2.0).
+// Changes vs upstream: the choice of turn moved to TurnZones.kt and follows PageCurlConfig.bindingSide.
 package com.zeyadgasser.pagecurl.page
 
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -17,7 +18,7 @@ internal fun Modifier.tapGesture(
     scope: CoroutineScope,
     onTapForward: suspend () -> Unit,
     onTapBackward: suspend () -> Unit,
-): Modifier = pointerInput(config) {
+): Modifier = pointerInput(config, config.bindingSide) {
     val tapInteraction = config.tapInteraction as? PageCurlConfig.TargetTapInteraction ?: return@pointerInput
 
     awaitEachGesture {
@@ -38,6 +39,7 @@ internal fun Modifier.tapGesture(
             position = up.position,
             forwardEnabled = config.tapForwardEnabled,
             backwardEnabled = config.tapBackwardEnabled,
+            bindingSide = config.bindingSide,
         )
         when (turn) {
             PageTurn.Forward -> scope.launch { onTapForward() }

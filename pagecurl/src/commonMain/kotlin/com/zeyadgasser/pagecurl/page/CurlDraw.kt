@@ -4,6 +4,7 @@
 //   - java.lang.Float.max replaced with kotlin.math.max (CMP-compatible)
 //   - prepareShadow() / prepareShadowApi28() / prepareShadowImage() replaced by expect fun DrawScope.drawCurlPageShadow(...)
 //     so that Android and iOS can provide platform-specific shadow implementations
+//   - The curl geometry moved to CurlGeometry.kt and follows PageCurlConfig.bindingSide
 package com.zeyadgasser.pagecurl.page
 
 import androidx.compose.ui.Modifier
@@ -29,7 +30,7 @@ internal fun Modifier.drawCurl(
     posA: Offset,
     posB: Offset,
 ): Modifier = drawWithCache {
-    when (val geometry = curlGeometry(size, posA, posB)) {
+    when (val geometry = curlGeometry(size, posA, posB, config.bindingSide)) {
         CurlGeometry.Hidden -> drawNothing()
         CurlGeometry.Flat -> drawOnlyContent()
         is CurlGeometry.Folded -> {
@@ -103,6 +104,7 @@ private fun CacheDrawScope.prepareCurl(
                 shadowOffset = shadowOffsetInPageSpace(
                     offsetPx = Offset(config.shadowOffset.x.toPx(), config.shadowOffset.y.toPx()),
                     angle = angle,
+                    bindingSide = config.bindingSide,
                 ),
             )
         }

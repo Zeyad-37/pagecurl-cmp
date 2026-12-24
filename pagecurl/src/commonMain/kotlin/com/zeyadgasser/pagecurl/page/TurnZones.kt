@@ -4,10 +4,45 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import com.zeyadgasser.pagecurl.ExperimentalPageCurlApi
 import com.zeyadgasser.pagecurl.config.PageCurlConfig
+import com.zeyadgasser.pagecurl.utils.mirroredRelative
 import com.zeyadgasser.pagecurl.utils.multiply
 
 /** Which way a gesture turns the book: [Forward] goes to the next page index, [Backward] to the previous one. */
 internal enum class PageTurn { Forward, Backward }
+
+// The interactions built with no arguments, to tell the library's own zones from a caller's.
+@OptIn(ExperimentalPageCurlApi::class)
+private val DefaultStartEndDrag = PageCurlConfig.StartEndDragInteraction()
+
+@OptIn(ExperimentalPageCurlApi::class)
+private val DefaultTap = PageCurlConfig.TargetTapInteraction()
+
+/** The default zones mirrored for a right-bound book. Zones a caller chose are physical and stay as they are. */
+@ExperimentalPageCurlApi
+private fun PageCurlConfig.StartEndDragInteraction.zonesFor(
+    bindingSide: PageCurlConfig.BindingSide,
+): PageCurlConfig.StartEndDragInteraction {
+    val isDefault = forward == DefaultStartEndDrag.forward && backward == DefaultStartEndDrag.backward
+    if (bindingSide == PageCurlConfig.BindingSide.Left || !isDefault) return this
+
+    fun PageCurlConfig.StartEndDragInteraction.Config.mirrored() =
+        PageCurlConfig.StartEndDragInteraction.Config(start.mirroredRelative(), end.mirroredRelative())
+
+    return copy(forward = forward.mirrored(), backward = backward.mirrored())
+}
+
+@ExperimentalPageCurlApi
+private fun PageCurlConfig.TargetTapInteraction.zonesFor(
+    bindingSide: PageCurlConfig.BindingSide,
+): PageCurlConfig.TargetTapInteraction {
+    val isDefault = forward == DefaultTap.forward && backward == DefaultTap.backward
+    if (bindingSide == PageCurlConfig.BindingSide.Left || !isDefault) return this
+
+    return copy(
+        forward = PageCurlConfig.TargetTapInteraction.Config(forward.target.mirroredRelative()),
+        backward = PageCurlConfig.TargetTapInteraction.Config(backward.target.mirroredRelative()),
+    )
+}
 
 /** The turn a start/end drag beginning at [start] belongs to, or null when it starts in neither zone. */
 @ExperimentalPageCurlApi
@@ -15,10 +50,14 @@ internal fun startEndDragTurn(
     interaction: PageCurlConfig.StartEndDragInteraction,
     size: IntSize,
     start: Offset,
-): PageTurn? = when {
-    interaction.forward.start.multiply(size).contains(start) -> PageTurn.Forward
-    interaction.backward.start.multiply(size).contains(start) -> PageTurn.Backward
-    else -> null
+    bindingSide: PageCurlConfig.BindingSide = PageCurlConfig.BindingSide.Left,
+): PageTurn? {
+    val zones = interaction.zonesFor(bindingSide)
+    return when {
+        zones.forward.start.multiply(size).contains(start) -> PageTurn.Forward
+        zones.backward.start.multiply(size).contains(start) -> PageTurn.Backward
+        else -> null
+    }
 }
 
 /** True when a start/end drag for [turn] released (after the fling) at [end] completes the turn. */
@@ -28,10 +67,12 @@ internal fun startEndDragSucceeds(
     size: IntSize,
     turn: PageTurn,
     end: Offset,
+    bindingSide: PageCurlConfig.BindingSide = PageCurlConfig.BindingSide.Left,
 ): Boolean {
+    val zones = interaction.zonesFor(bindingSide)
     val zone = when (turn) {
-        PageTurn.Forward -> interaction.forward.end
-        PageTurn.Backward -> interaction.backward.end
+        PageTurn.Forward -> zones.forward.end
+        PageTurn.Backward -> zones.backward.end
     }
     return zone.multiply(size).contains(end)
 }
@@ -43,22 +84,39 @@ internal fun gestureDragTurn(
     size: IntSize,
     start: Offset,
     current: Offset,
+    bindingSide: PageCurlConfig.BindingSide = PageCurlConfig.BindingSide.Left,
 ): PageTurn? = when {
     interaction.forward.target.multiply(size).contains(start) &&
-        isSwipeToward(PageTurn.Forward, start, current) -> PageTurn.Forward
+        isSwipeToward(PageTurn.Forward, start, current, bindingSide) -> PageTurn.Forward
 
     interaction.backward.target.multiply(size).contains(start) &&
-        isSwipeToward(PageTurn.Backward, start, current) -> PageTurn.Backward
+        isSwipeToward(PageTurn.Backward, start, current, bindingSide) -> PageTurn.Backward
 
     else -> null
 }
 
 /** True when moving from [start] to [end] is a swipe in the direction of [turn]. */
-internal fun isSwipeToward(turn: PageTurn, start: Offset, end: Offset): Boolean =
-    when (turn) {
-        PageTurn.Forward -> end.x < start.x
-        PageTurn.Backward -> end.x > start.x
+@ExperimentalPageCurlApi
+internal fun isSwipeToward(
+    turn: PageTurn,
+    start: Offset,
+    end: Offset,
+    bindingSide: PageCurlConfig.BindingSide = PageCurlConfig.BindingSide.Left,
+): Boolean {
+    // Forward pulls the free edge towards the binding.
+    val towardBinding = when (bindingSide) {
+        PageCurlConfig.BindingSide.Left -> end.x < start.x
+        PageCurlConfig.BindingSide.Right -> end.x > start.x
     }
+    val awayFromBinding = when (bindingSide) {
+        PageCurlConfig.BindingSide.Left -> end.x > start.x
+        PageCurlConfig.BindingSide.Right -> end.x < start.x
+    }
+    return when (turn) {
+        PageTurn.Forward -> towardBinding
+        PageTurn.Backward -> awayFromBinding
+    }
+}
 
 /** The turn a tap at [position] asks for. A disabled turn does not claim its zone. */
 @ExperimentalPageCurlApi
@@ -68,8 +126,12 @@ internal fun tapTurn(
     position: Offset,
     forwardEnabled: Boolean,
     backwardEnabled: Boolean,
-): PageTurn? = when {
-    forwardEnabled && interaction.forward.target.multiply(size).contains(position) -> PageTurn.Forward
-    backwardEnabled && interaction.backward.target.multiply(size).contains(position) -> PageTurn.Backward
-    else -> null
+    bindingSide: PageCurlConfig.BindingSide = PageCurlConfig.BindingSide.Left,
+): PageTurn? {
+    val zones = interaction.zonesFor(bindingSide)
+    return when {
+        forwardEnabled && zones.forward.target.multiply(size).contains(position) -> PageTurn.Forward
+        backwardEnabled && zones.backward.target.multiply(size).contains(position) -> PageTurn.Backward
+        else -> null
+    }
 }

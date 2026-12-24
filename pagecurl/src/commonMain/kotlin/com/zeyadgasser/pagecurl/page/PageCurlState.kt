@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Constraints
 import com.zeyadgasser.pagecurl.ExperimentalPageCurlApi
 import com.zeyadgasser.pagecurl.config.PageCurlConfig
 import com.zeyadgasser.pagecurl.config.rememberPageCurlConfig
+import com.zeyadgasser.pagecurl.utils.mirrored
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
@@ -143,13 +144,17 @@ public class PageCurlState(
     internal var internalState: InternalState? by mutableStateOf(null)
         private set
 
-    internal fun setup(count: Int, constraints: Constraints) {
+    internal fun setup(
+        count: Int,
+        constraints: Constraints,
+        bindingSide: PageCurlConfig.BindingSide = PageCurlConfig.BindingSide.Left,
+    ) {
         max = count
         if (current >= count) {
             current = (count - 1).coerceAtLeast(0)
         }
 
-        if (internalState?.constraints == constraints) {
+        if (internalState?.constraints == constraints && internalState?.bindingSide == bindingSide) {
             return
         }
 
@@ -159,10 +164,16 @@ public class PageCurlState(
         val left = Edge(Offset(0f, 0f), Offset(0f, maxHeightPx))
         val right = Edge(Offset(maxWidthPx, 0f), Offset(maxWidthPx, maxHeightPx))
 
-        val forward = Animatable(right, Edge.VectorConverter, Edge.VisibilityThreshold)
-        val backward = Animatable(left, Edge.VectorConverter, Edge.VisibilityThreshold)
+        // A page that has not turned forward rests on the free side; a turned-back one rests on the binding.
+        val (freeSide, binding) = when (bindingSide) {
+            PageCurlConfig.BindingSide.Left -> right to left
+            PageCurlConfig.BindingSide.Right -> left to right
+        }
 
-        internalState = InternalState(constraints, left, right, forward, backward)
+        val forward = Animatable(freeSide, Edge.VectorConverter, Edge.VisibilityThreshold)
+        val backward = Animatable(binding, Edge.VectorConverter, Edge.VisibilityThreshold)
+
+        internalState = InternalState(constraints, left, right, forward, backward, bindingSide)
     }
 
     /**
@@ -183,9 +194,13 @@ public class PageCurlState(
     /**
      * Go forward with an animation.
      *
-     * @param block The animation block to animate a change.
+     * @param block The animation block to animate a change. The default follows
+     * [PageCurlConfig.bindingSide]. The [Edge] values of a custom block are physical coordinates and are not
+     * mirrored: for a right-bound book the block animates from the left side to the right one.
      */
-    public suspend fun next(block: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = DefaultNext) {
+    public suspend fun next(
+        block: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = defaultNext(boundOn),
+    ) {
         internalState?.animateTo(
             target = { current + 1 },
             animate = { forward.block(it) }
@@ -195,14 +210,22 @@ public class PageCurlState(
     /**
      * Go backward with an animation.
      *
-     * @param block The animation block to animate a change.
+     * @param block The animation block to animate a change. The default follows
+     * [PageCurlConfig.bindingSide]. The [Edge] values of a custom block are physical coordinates and are not
+     * mirrored: for a right-bound book the block animates from the right side to the left one.
      */
-    public suspend fun prev(block: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = DefaultPrev) {
+    public suspend fun prev(
+        block: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = defaultPrev(boundOn),
+    ) {
         internalState?.animateTo(
             target = { current - 1 },
             animate = { backward.block(it) }
         )
     }
+
+    /** The binding side of the last layout. Before the first one there is nothing to animate. */
+    private val boundOn: PageCurlConfig.BindingSide
+        get() = internalState?.bindingSide ?: PageCurlConfig.BindingSide.Left
 
     internal inner class InternalState(
         val constraints: Constraints,
@@ -210,23 +233,33 @@ public class PageCurlState(
         val rightEdge: Edge,
         val forward: Animatable<Edge, AnimationVector4D>,
         val backward: Animatable<Edge, AnimationVector4D>,
+        val bindingSide: PageCurlConfig.BindingSide,
     ) {
+
+        val forwardRest: Edge =
+            if (bindingSide == PageCurlConfig.BindingSide.Left) rightEdge else leftEdge
+
+        val backwardRest: Edge =
+            if (bindingSide == PageCurlConfig.BindingSide.Left) leftEdge else rightEdge
 
         var animateJob: Job? = null
 
         val progress: Float by derivedStateOf {
-            if (forward.value != rightEdge) {
-                1f - forward.value.centerX / constraints.maxWidth
-            } else if (backward.value != leftEdge) {
-                -backward.value.centerX / constraints.maxWidth
+            if (forward.value != forwardRest) {
+                1f - fromBinding(forward.value.centerX) / constraints.maxWidth
+            } else if (backward.value != backwardRest) {
+                -fromBinding(backward.value.centerX) / constraints.maxWidth
             } else {
                 0f
             }
         }
 
+        private fun fromBinding(x: Float): Float =
+            if (bindingSide == PageCurlConfig.BindingSide.Left) x else constraints.maxWidth - x
+
         suspend fun reset() {
-            forward.snapTo(rightEdge)
-            backward.snapTo(leftEdge)
+            forward.snapTo(forwardRest)
+            backward.snapTo(backwardRest)
         }
 
         suspend fun animateTo(
@@ -278,14 +311,33 @@ public data class Edge(val top: Offset, val bottom: Offset) {
 /** The fold lines of a built-in turn: where it starts, where it passes mid-way and where it comes to rest. */
 internal data class TurnKeyframes(val from: Edge, val middle: Edge, val to: Edge)
 
-internal fun defaultForwardKeyframes(size: Size): TurnKeyframes =
-    TurnKeyframes(from = size.end, middle = size.middle, to = size.start)
+@ExperimentalPageCurlApi
+internal fun defaultForwardKeyframes(
+    size: Size,
+    bindingSide: PageCurlConfig.BindingSide = PageCurlConfig.BindingSide.Left,
+): TurnKeyframes =
+    TurnKeyframes(from = size.end, middle = size.middle, to = size.start).boundOn(bindingSide, size)
 
-internal fun defaultBackwardKeyframes(size: Size): TurnKeyframes =
-    TurnKeyframes(from = size.start, middle = size.middle, to = size.end)
+@ExperimentalPageCurlApi
+internal fun defaultBackwardKeyframes(
+    size: Size,
+    bindingSide: PageCurlConfig.BindingSide = PageCurlConfig.BindingSide.Left,
+): TurnKeyframes =
+    TurnKeyframes(from = size.start, middle = size.middle, to = size.end).boundOn(bindingSide, size)
 
-private val DefaultNext: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = { size ->
-    val frames = defaultForwardKeyframes(size)
+@ExperimentalPageCurlApi
+private fun TurnKeyframes.boundOn(bindingSide: PageCurlConfig.BindingSide, size: Size): TurnKeyframes =
+    when (bindingSide) {
+        PageCurlConfig.BindingSide.Left -> this
+        PageCurlConfig.BindingSide.Right ->
+            TurnKeyframes(from.mirrored(size.width), middle.mirrored(size.width), to.mirrored(size.width))
+    }
+
+@ExperimentalPageCurlApi
+private fun defaultNext(
+    bindingSide: PageCurlConfig.BindingSide,
+): suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = { size ->
+    val frames = defaultForwardKeyframes(size, bindingSide)
     animateTo(
         targetValue = frames.to,
         animationSpec = keyframes {
@@ -296,8 +348,11 @@ private val DefaultNext: suspend Animatable<Edge, AnimationVector4D>.(Size) -> U
     )
 }
 
-private val DefaultPrev: suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = { size ->
-    val frames = defaultBackwardKeyframes(size)
+@ExperimentalPageCurlApi
+private fun defaultPrev(
+    bindingSide: PageCurlConfig.BindingSide,
+): suspend Animatable<Edge, AnimationVector4D>.(Size) -> Unit = { size ->
+    val frames = defaultBackwardKeyframes(size, bindingSide)
     animateTo(
         targetValue = frames.to,
         animationSpec = keyframes {

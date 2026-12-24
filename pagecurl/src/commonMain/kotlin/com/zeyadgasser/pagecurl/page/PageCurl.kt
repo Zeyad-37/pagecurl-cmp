@@ -37,7 +37,7 @@ public fun PageCurl(
     val scope = rememberCoroutineScope()
 
     BoxWithConstraints(modifier) {
-        state.setup(count, constraints)
+        state.setup(count, constraints, config.bindingSide)
 
         val updatedCurrent by rememberUpdatedState(state.current)
         val internalState by rememberUpdatedState(state.internalState ?: return@BoxWithConstraints)
